@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from ledger.models import JournalEntry, JournalLine, UnbalancedEntryError
+from ledger.models import ImmutableEntryError, JournalEntry, JournalLine, UnbalancedEntryError
 from tests.testdata import COMPOUND_ENTRY, SIMPLE_ENTRY
 
 
@@ -174,6 +174,60 @@ def test_APIを通らない経路でも未登録の勘定科目は保存され�
         db.commit()
     db.rollback()
     assert db.scalar(select(func.count(JournalEntry.id))) == 0
+
+
+def add_saved_entry(db):
+    """APIを通さずに仕訳を1件保存し、保存済みの仕訳を返す"""
+    add_entry_directly(db, [("現金", "debit", 1000), ("売上高", "credit", 1000)])
+    db.commit()
+    return db.scalars(select(JournalEntry)).one()
+
+
+def test_保存済みの仕訳は削除できない(db):
+    entry = add_saved_entry(db)
+    db.delete(entry)
+    with pytest.raises(ImmutableEntryError):
+        db.commit()
+    db.rollback()
+    assert db.scalar(select(func.count(JournalEntry.id))) == 1
+
+
+def test_保存済みの明細は削除できない(db):
+    entry = add_saved_entry(db)
+    db.delete(entry.lines[0])
+    with pytest.raises(ImmutableEntryError):
+        db.commit()
+    db.rollback()
+    assert db.scalar(select(func.count(JournalLine.id))) == 2
+
+
+def test_保存済みの明細は貸借が合っていても変更できない(db):
+    entry = add_saved_entry(db)
+    for line in entry.lines:
+        line.amount = 2000
+    with pytest.raises(ImmutableEntryError):
+        db.commit()
+    db.rollback()
+    assert db.scalar(select(func.sum(JournalLine.amount))) == 2000
+
+
+def test_保存済みの仕訳の摘要は変更できない(db):
+    entry = add_saved_entry(db)
+    entry.description = "あとから書き換えた摘要"
+    with pytest.raises(ImmutableEntryError):
+        db.commit()
+    db.rollback()
+    assert db.scalars(select(JournalEntry.description)).one() == "APIを通さずに作った仕訳"
+
+
+def test_保存済みの仕訳に明細を追加できない(db):
+    entry = add_saved_entry(db)
+    entry.lines.append(JournalLine(account="現金", side="debit", amount=100))
+    entry.lines.append(JournalLine(account="売上高", side="credit", amount=100))
+    with pytest.raises(ImmutableEntryError):
+        db.commit()
+    db.rollback()
+    assert db.scalar(select(func.count(JournalLine.id))) == 2
 
 
 # ===== テンプレート =====

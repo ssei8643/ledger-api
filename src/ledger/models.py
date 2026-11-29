@@ -55,9 +55,13 @@ class JournalLine(Base):
     entry: Mapped[JournalEntry] = relationship(back_populates="lines")
 
 
-# ===== 貸借一致のチェック（すべての保存経路で必ず通る） =====
+# ===== 保存の直前のチェック（すべての保存経路で必ず通る） =====
 class UnbalancedEntryError(ValueError):
     """貸借が一致しない仕訳を保存しようとしたときのエラー"""
+
+
+class ImmutableEntryError(ValueError):
+    """保存済みの仕訳を変更・削除しようとしたときのエラー"""
 
 
 def ensure_balanced(entry: JournalEntry) -> None:
@@ -71,13 +75,28 @@ def ensure_balanced(entry: JournalEntry) -> None:
 
 @event.listens_for(Session, "before_flush")
 def check_entries_before_flush(session, flush_context, instances):
-    # APIのバリデーションを通らない経路（取消・CSV取り込みなど）も含め、
-    # データベースに書き込む直前に、追加・変更された仕訳の貸借を確認する
+    # 保存済みの仕訳は直さずに取消仕訳で打ち消す決まりなので、変更・削除はここで止める
+    # （APIに削除・変更の機能はないが、コードの書き間違いでも帳簿が崩れないようにする）
+    for obj in session.deleted:
+        if isinstance(obj, (JournalEntry, JournalLine)):
+            raise ImmutableEntryError(
+                "保存済みの仕訳は削除できません。取消仕訳で打ち消してください"
+            )
+    for obj in session.dirty:
+        # dirty には値が実際には変わっていないものも入るので、is_modified で確かめる
+        if isinstance(obj, (JournalEntry, JournalLine)) and session.is_modified(obj):
+            raise ImmutableEntryError(
+                "保存済みの仕訳は変更できません。取消仕訳で打ち消してください"
+            )
+
+    # 新しく登録する仕訳の貸借を確認する（APIを通らない取消・CSV取り込みなども含む）
     entries = set()
-    for obj in list(session.new) + list(session.dirty):
+    for obj in session.new:
         if isinstance(obj, JournalEntry):
             entries.add(obj)
-        elif isinstance(obj, JournalLine) and obj.entry is not None:
+        elif isinstance(obj, JournalLine):
+            if obj.entry is None or obj.entry not in session.new:
+                raise ImmutableEntryError("明細は、新しい仕訳と一緒にしか登録できません")
             entries.add(obj.entry)
     for entry in entries:
         ensure_balanced(entry)
