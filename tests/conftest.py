@@ -47,6 +47,14 @@ def client(session_factory):
 
 
 @pytest.fixture
+def demo_client(session_factory):
+    # /demo-data が使えるデモ環境のアプリ（起動時の自動読み込みはしない）
+    app = create_app(settings=Settings(demo_mode=True), session_factory=session_factory)
+    with TestClient(app) as c:
+        yield c
+
+
+@pytest.fixture
 def db(session_factory):
     # APIを通さずに、サービスやデータベースを直接使うテスト用
     with session_factory() as session:

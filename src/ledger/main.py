@@ -56,7 +56,7 @@ def create_app(
                     "テーブルがありません。先に `uv run alembic upgrade head` を実行してください"
                 )
             seed_accounts(db)
-            if settings.demo_mode:
+            if settings.load_demo_data_on_startup:
                 load_demo_data_if_empty(db)
         yield
 
@@ -78,10 +78,13 @@ def create_app(
 
     @app.get("/health", tags=["システム"])
     def health():
-        return {"status": "ok"}
+        return {"status": "ok", "demo_mode": settings.demo_mode}
 
-    for module in (accounts, journal_entries, reports, bank_import, demo):
+    for module in (accounts, journal_entries, reports, bank_import):
         app.include_router(module.router)
+    # サンプルデータの読み込みは、デモ環境のときだけ使えるようにする（それ以外では404）
+    if settings.demo_mode:
+        app.include_router(demo.router)
 
     return app
 

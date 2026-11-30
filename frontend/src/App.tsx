@@ -34,6 +34,7 @@ function App() {
   const [data, setData] = useState<TrialBalance | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
+  const [demoMode, setDemoMode] = useState(false)
 
   // 仕訳が増えたときに、試算表とグラフの両方を更新する
   function refreshAll() {
@@ -63,18 +64,21 @@ function App() {
     }
   }
 
-  useEffect(() => {
+    useEffect(() => {
     loadTrialBalance()
+    getJson<{ demo_mode: boolean }>("/health")
+      .then((json) => setDemoMode(json.demo_mode))
+      .catch(() => setDemoMode(false))
   }, [])
 
   return (
     <div>
       <h1>記帳アプリ</h1>
 
-      {/* 仕訳が1件もないときだけ表示する（デモ環境では起動時にサンプルデータが入るため） */}
-{data && data.debit_total === 0 && (
-  <button onClick={loadDemoData}>サンプルデータを読み込む</button>
-)}
+      {/* デモ環境（DEMO_MODE=1）で、仕訳が1件もないときだけ表示する */}
+      {demoMode && data && data.debit_total === 0 && (
+        <button onClick={loadDemoData}>サンプルデータを読み込む</button>
+      )}
 
       <JournalForm onCreated={refreshAll} />
       <BankImport onImported={refreshAll} />
