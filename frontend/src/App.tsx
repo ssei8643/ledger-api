@@ -50,19 +50,13 @@ function App() {
       .catch((e) => setError(errorMessage(e)))
   }
 
-
-    useEffect(() => {
-  loadTrialBalance()
+  useEffect(() => {
+    loadTrialBalance()
 }, [])
 
   return (
     <div>
       <h1>記帳アプリ</h1>
-
-      {/* デモ環境（DEMO_MODE=1）で、仕訳が1件もないときだけ表示する */}
-      {demoMode && data && data.debit_total === 0 && (
-        <button onClick={loadDemoData}>サンプルデータを読み込む</button>
-      )}
 
       <JournalForm onCreated={refreshAll} />
       <BankImport onImported={refreshAll} />
