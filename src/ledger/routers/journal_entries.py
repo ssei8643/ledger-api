@@ -20,9 +20,16 @@ def create_journal_entry(payload: JournalEntryCreate, db: DbSession):
 def list_journal_entries(
     db: DbSession,
     response: Response,
-    limit: Annotated[int, Query(ge=1, le=JOURNAL_LIST_MAX_LIMIT)] = JOURNAL_LIST_DEFAULT_LIMIT,
-    offset: Annotated[int, Query(ge=0)] = 0,
+    limit: Annotated[
+        int, Query(ge=1, le=JOURNAL_LIST_MAX_LIMIT, description="1回に取得する件数（最大200）")
+    ] = JOURNAL_LIST_DEFAULT_LIMIT,
+    offset: Annotated[int, Query(ge=0, description="先頭から飛ばす件数")] = 0,
 ):
+    """仕訳を新しい順に取得する。
+
+    指定がなければ最新の50件を返す（以前は全件を返していた）。
+    全件数はレスポンスヘッダー `X-Total-Count` で返す。
+    """
     entries, total = journal.list_entries(db, limit=limit, offset=offset)
     # 全件数はヘッダーで返す（本文は今まで通り仕訳の配列のまま）
     response.headers["X-Total-Count"] = str(total)
