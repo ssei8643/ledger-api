@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
@@ -35,13 +35,18 @@ def create_entry(db: Session, payload: JournalEntryCreate) -> JournalEntry:
     return entry
 
 
-def list_entries(db: Session) -> Sequence[JournalEntry]:
+def list_entries(db: Session, limit: int, offset: int) -> tuple[Sequence[JournalEntry], int]:
+    """新しい順に limit 件ずつ取得し、（その範囲の仕訳, 全件数）を返す"""
+    total = db.scalar(select(func.count(JournalEntry.id))) or 0
     stmt = (
         select(JournalEntry)
         .options(selectinload(JournalEntry.lines))
+        # 同じ日付の仕訳があってもページの境目で順番が入れ替わらないよう、id でも並べる
         .order_by(JournalEntry.entry_date.desc(), JournalEntry.id.desc())
+        .limit(limit)
+        .offset(offset)
     )
-    return db.scalars(stmt).all()
+    return db.scalars(stmt).all(), total
 
 
 def get_entry(db: Session, entry_id: int) -> JournalEntry:

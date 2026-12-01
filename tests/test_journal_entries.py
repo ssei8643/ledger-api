@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -185,3 +185,44 @@ def test_テンプレートの科目はすべて勘定科目マスタに存在�
     for t in templates:
         for line in t["lines"]:
             assert line["account"] in account_names
+
+
+# ===== 仕訳一覧のページング =====
+def add_entries(client, count):
+    """10月1日から1日ずつ日付をずらして、仕訳を count 件登録する"""
+    for i in range(count):
+        entry_date = (date(2026, 10, 1) + timedelta(days=i)).isoformat()
+        client.post("/journal-entries", json={**SIMPLE_ENTRY, "entry_date": entry_date})
+
+
+def test_仕訳一覧は新しい順にlimitとoffsetで区切って取得できる(client):
+    add_entries(client, 5)
+    res = client.get("/journal-entries", params={"limit": 2, "offset": 1})
+    assert res.status_code == 200
+    assert [e["entry_date"] for e in res.json()] == ["2026-10-04", "2026-10-03"]
+    assert res.headers["X-Total-Count"] == "5"
+
+
+def test_仕訳一覧は指定がなければ50件までになる(client):
+    add_entries(client, 51)
+    res = client.get("/journal-entries")
+    assert len(res.json()) == 50
+    assert res.headers["X-Total-Count"] == "51"
+
+
+def test_仕訳一覧の範囲を超えたoffsetは空になる(client):
+    add_entries(client, 2)
+    res = client.get("/journal-entries", params={"offset": 10})
+    assert res.json() == []
+    assert res.headers["X-Total-Count"] == "2"
+
+
+@pytest.mark.parametrize("params", [{"limit": 0}, {"limit": 201}, {"offset": -1}])
+def test_仕訳一覧のlimitとoffsetが範囲外なら422(client, params):
+    assert client.get("/journal-entries", params=params).status_code == 422
+
+
+def test_画面から全件数のヘッダーを読める(client):
+    # 画面は別のドメインから呼ぶので、CORSでヘッダーを公開していないとJavaScriptから読めない
+    res = client.get("/journal-entries", headers={"Origin": "http://localhost:5173"})
+    assert "X-Total-Count" in res.headers["Access-Control-Expose-Headers"]

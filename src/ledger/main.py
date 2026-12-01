@@ -71,6 +71,8 @@ def create_app(
         allow_origins=allowed_origins,
         allow_methods=["*"],
         allow_headers=["*"],
+        # 画面（別のドメイン）のJavaScriptから全件数のヘッダーを読めるようにする
+        expose_headers=["X-Total-Count"],
     )
 
     for error_class, status_code in ERROR_STATUS_CODES.items():
