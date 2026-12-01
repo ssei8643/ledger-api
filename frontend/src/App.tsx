@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 import JournalForm from "./JournalForm"
 import BankImport from "./BankImport"
 import FinancialStatements from "./FinancialStatements"
-import { API_URL, detailText, errorMessage, getJson } from "./api"
+import { errorMessage, getJson } from "./api"
 
 
 type TrialBalanceRow = {
@@ -34,7 +34,6 @@ function App() {
   const [data, setData] = useState<TrialBalance | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
-  const [demoMode, setDemoMode] = useState(false)
 
   // 仕訳が増えたときに、試算表とグラフの両方を更新する
   function refreshAll() {
@@ -51,25 +50,10 @@ function App() {
       .catch((e) => setError(errorMessage(e)))
   }
 
-  async function loadDemoData() {
-    try {
-      const res = await fetch(`${API_URL}/demo-data`, { method: "POST" })
-      if (res.ok) {
-        refreshAll()
-      } else {
-        alert(await detailText(res))
-      }
-    } catch (e) {
-      alert(errorMessage(e))
-    }
-  }
 
     useEffect(() => {
-    loadTrialBalance()
-    getJson<{ demo_mode: boolean }>("/health")
-      .then((json) => setDemoMode(json.demo_mode))
-      .catch(() => setDemoMode(false))
-  }, [])
+  loadTrialBalance()
+}, [])
 
   return (
     <div>

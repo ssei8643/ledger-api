@@ -15,7 +15,7 @@ from ledger.config import Settings
 from ledger.db import make_engine
 from ledger.errors import ConflictError, LedgerError, NotFoundError, RuleViolationError
 from ledger.models import Account
-from ledger.routers import accounts, bank_import, demo, journal_entries, reports
+from ledger.routers import accounts, bank_import, journal_entries, reports
 from ledger.services.demo import load_demo_data_if_empty
 
 LOCAL_FRONTEND_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -56,7 +56,7 @@ def create_app(
                     "テーブルがありません。先に `uv run alembic upgrade head` を実行してください"
                 )
             seed_accounts(db)
-            if settings.load_demo_data_on_startup:
+            if settings.demo_mode:
                 load_demo_data_if_empty(db)
         yield
 
@@ -71,6 +71,8 @@ def create_app(
         allow_origins=allowed_origins,
         allow_methods=["*"],
         allow_headers=["*"],
+        # 画面（別のドメイン）のJavaScriptから全件数のヘッダーを読めるようにする
+        expose_headers=["X-Total-Count"],
     )
 
     for error_class, status_code in ERROR_STATUS_CODES.items():
@@ -78,13 +80,10 @@ def create_app(
 
     @app.get("/health", tags=["システム"])
     def health():
-        return {"status": "ok", "demo_mode": settings.demo_mode}
+        return {"status": "ok"}
 
     for module in (accounts, journal_entries, reports, bank_import):
         app.include_router(module.router)
-    # サンプルデータの読み込みは、デモ環境のときだけ使えるようにする（それ以外では404）
-    if settings.demo_mode:
-        app.include_router(demo.router)
 
     return app
 
