@@ -3,7 +3,7 @@ import { useEffect, useState } from "react"
 import JournalForm from "./JournalForm"
 import BankImport from "./BankImport"
 import FinancialStatements from "./FinancialStatements"
-import { API_URL, detailText, errorMessage, getJson } from "./api"
+import { errorMessage, getJson } from "./api"
 
 
 type TrialBalanceRow = {
@@ -50,31 +50,13 @@ function App() {
       .catch((e) => setError(errorMessage(e)))
   }
 
-  async function loadDemoData() {
-    try {
-      const res = await fetch(`${API_URL}/demo-data`, { method: "POST" })
-      if (res.ok) {
-        refreshAll()
-      } else {
-        alert(await detailText(res))
-      }
-    } catch (e) {
-      alert(errorMessage(e))
-    }
-  }
-
   useEffect(() => {
     loadTrialBalance()
-  }, [])
+}, [])
 
   return (
     <div>
       <h1>記帳アプリ</h1>
-
-      {/* 仕訳が1件もないときだけ表示する（デモ環境では起動時にサンプルデータが入るため） */}
-{data && data.debit_total === 0 && (
-  <button onClick={loadDemoData}>サンプルデータを読み込む</button>
-)}
 
       <JournalForm onCreated={refreshAll} />
       <BankImport onImported={refreshAll} />

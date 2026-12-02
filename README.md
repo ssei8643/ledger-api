@@ -113,6 +113,8 @@ tests/                    # 機能ごとのテスト
 
 ## ローカルで動かす
 
+サンプルデータを使う場合は、`DEMO_MODE` を `1` にして起動すると、データが空のときに自動で入ります（PowerShellなら `$env:DEMO_MODE = "1"`）。
+
 ```bash
 # バックエンド（DATABASE_URL を設定しなければ、SQLiteの ledger.db を使います）
 uv sync

@@ -15,7 +15,7 @@ from ledger.config import Settings
 from ledger.db import make_engine
 from ledger.errors import ConflictError, LedgerError, NotFoundError, RuleViolationError
 from ledger.models import Account
-from ledger.routers import accounts, bank_import, demo, journal_entries, reports
+from ledger.routers import accounts, bank_import, journal_entries, reports
 from ledger.services.demo import load_demo_data_if_empty
 
 LOCAL_FRONTEND_ORIGINS = ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -82,7 +82,7 @@ def create_app(
     def health():
         return {"status": "ok"}
 
-    for module in (accounts, journal_entries, reports, bank_import, demo):
+    for module in (accounts, journal_entries, reports, bank_import):
         app.include_router(module.router)
 
     return app
