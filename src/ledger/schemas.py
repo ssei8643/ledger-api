@@ -123,6 +123,8 @@ class BalanceSheet(BaseModel):
     assets: list[StatementItem]
     liabilities: list[StatementItem]
     equity: list[StatementItem]
+    # 前期までの利益（期間の開始日より前の収益 − 費用）。期間を指定しなければ0
+    retained_earnings: int
     net_income: int
     total_assets: int
     total_liabilities_and_equity: int

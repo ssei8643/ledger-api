@@ -37,7 +37,7 @@
 - バックエンド：Python、FastAPI、SQLAlchemy、Alembic
 - データベース：PostgreSQL（Docker Compose）、SQLite（開発・デモ）
 - AI：Claude API（Claude Haiku 5.5）
-- テスト：pytest（68件。SQLiteとPostgreSQLの両方で実行）
+- テスト：pytest（93件。SQLiteとPostgreSQLの両方で実行）
 - CI：GitHub Actions（テスト・Ruffによるコードチェック・マイグレーションの確認・フロントエンドのビルド）
 - 公開：Render
 - 開発環境：Docker Compose（API・フロントエンド・PostgreSQL）
@@ -78,6 +78,8 @@ AIの答えはそのまま使わず、勘定科目マスタにある科目かど
 APIの一覧と使い方は、APIドキュメント（`/docs`）で確認できます。
 
 - 仕訳一覧（`GET /journal-entries`）は、新しい順に `limit` 件（指定がなければ50件、最大200件）ずつ返します。続きは `offset` で取得し、全件数はレスポンスヘッダー `X-Total-Count` に入ります（以前は全件を返していました）。
+
+- 試算表は `end_date` までの仕訳で、財務諸表は損益計算書が `start_date`〜`end_date` の期間、貸借対照表が `end_date` 時点で作ります。開始日より前の利益は「前期までの利益（`retained_earnings`）」として純資産に含めます。
 
 ## コードの構成
 
@@ -167,7 +169,7 @@ docker compose up --build
 
 - 総勘定元帳と、取消操作の画面
 - 先頭に口座情報などの行があるCSVへの対応
-- 年度・期間を指定した財務諸表と、決算整理
+- 決算整理
 - 消費税の扱い
 - エラー時の部分表示（Error Boundary）
 - ログイン機能と、事業者ごとのデータの分離
