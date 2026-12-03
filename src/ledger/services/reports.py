@@ -1,10 +1,12 @@
 """帳簿・財務諸表の集計（試算表・総勘定元帳・損益計算書・貸借対照表・月別集計）"""
 
+from datetime import date
+
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from ledger.chart_of_accounts import CATEGORY_NORMAL_SIDE, CATEGORY_ORDER
-from ledger.errors import NotFoundError
+from ledger.errors import NotFoundError, RuleViolationError
 from ledger.models import Account, JournalEntry, JournalLine
 from ledger.schemas import (
     BalanceSheet,
@@ -23,12 +25,16 @@ CREDIT_SUM = func.sum(case((JournalLine.side == "credit", JournalLine.amount), e
 
 
 # ===== 合計残高試算表 =====
-def trial_balance(db: Session) -> TrialBalance:
+def trial_balance(db: Session, end_date: date | None = None) -> TrialBalance:
+    """end_date までの仕訳で作る（指定がなければすべて）"""
     stmt = (
         select(JournalLine.account, Account.category, Account.normal_side, DEBIT_SUM, CREDIT_SUM)
         .join(Account, Account.name == JournalLine.account)
+        .join(JournalEntry, JournalLine.entry_id == JournalEntry.id)
         .group_by(JournalLine.account, Account.category, Account.normal_side)
     )
+    if end_date is not None:
+        stmt = stmt.where(JournalEntry.entry_date <= end_date)
 
     rows = []
     for account, category, normal_side, debit, credit in db.execute(stmt).all():
@@ -108,22 +114,52 @@ def account_ledger(db: Session, account_name: str) -> list[LedgerRow]:
 
 
 # ===== 損益計算書・貸借対照表 =====
-def financial_statements(db: Session) -> FinancialStatements:
+PL_CATEGORIES = ["収益", "費用"]
+BS_CATEGORIES = ["資産", "負債", "純資産"]
+
+
+def _account_balances(db: Session, conditions: list) -> list[tuple[str, str, int]]:
+    """条件に合う明細を科目ごとに集計し、（科目, 分類, 残高）を返す
+
+    残高は分類の本来の側を正とする（減価償却累計額などの評価勘定はマイナスになる）
+    """
     stmt = (
         select(JournalLine.account, Account.category, DEBIT_SUM, CREDIT_SUM)
         .join(Account, Account.name == JournalLine.account)
+        .join(JournalEntry, JournalLine.entry_id == JournalEntry.id)
+        .where(*conditions)
         .group_by(JournalLine.account, Account.category)
         .order_by(JournalLine.account)
     )
-
-    # 科目ごとの残高を、分類の本来の側を正として計算し、分類ごとにまとめる
-    # （減価償却累計額などの評価勘定はマイナスになり、資産の合計から差し引かれる）
-    groups: dict[str, list[StatementItem]] = {category: [] for category in CATEGORY_ORDER}
+    result = []
     for account, category, debit, credit in db.execute(stmt).all():
         if CATEGORY_NORMAL_SIDE[category] == "debit":
-            amount = debit - credit
+            result.append((account, category, debit - credit))
         else:
-            amount = credit - debit
+            result.append((account, category, credit - debit))
+    return result
+
+
+def financial_statements(
+    db: Session, start_date: date | None = None, end_date: date | None = None
+) -> FinancialStatements:
+    """損益計算書は start_date〜end_date の期間、貸借対照表は end_date 時点で作る"""
+    if start_date and end_date and start_date > end_date:
+        raise RuleViolationError("開始日は終了日以前の日付にしてください")
+
+    # 損益計算書：期間内の収益・費用（一定期間の流れ）
+    pl_conditions = [Account.category.in_(PL_CATEGORIES)]
+    # 貸借対照表：基準日までのすべての資産・負債・純資産（ある時点の残高）
+    bs_conditions = [Account.category.in_(BS_CATEGORIES)]
+    if start_date:
+        pl_conditions.append(JournalEntry.entry_date >= start_date)
+    if end_date:
+        pl_conditions.append(JournalEntry.entry_date <= end_date)
+        bs_conditions.append(JournalEntry.entry_date <= end_date)
+
+    groups: dict[str, list[StatementItem]] = {category: [] for category in CATEGORY_ORDER}
+    balances = _account_balances(db, pl_conditions) + _account_balances(db, bs_conditions)
+    for account, category, amount in balances:
         if amount != 0:
             groups[category].append(StatementItem(account=account, amount=amount))
 
@@ -135,9 +171,19 @@ def financial_statements(db: Session) -> FinancialStatements:
     total_expense = total(groups["費用"])
     net_income = total_revenue - total_expense
 
-    # 貸借対照表：資産 ＝ 負債 ＋ 純資産 ＋ 当期純利益
+    # 前期までの利益：開始日より前の収益 − 費用。
+    # 決算整理（利益を元入金に振り替える処理）がまだないので、貸借対照表ではここで純資産に含める
+    retained_earnings = 0
+    if start_date:
+        before = [Account.category.in_(PL_CATEGORIES), JournalEntry.entry_date < start_date]
+        for _, category, amount in _account_balances(db, before):
+            retained_earnings += amount if category == "収益" else -amount
+
+    # 貸借対照表：資産 ＝ 負債 ＋ 純資産 ＋ 前期までの利益 ＋ 当期純利益
     total_assets = total(groups["資産"])
-    total_liabilities_and_equity = total(groups["負債"]) + total(groups["純資産"]) + net_income
+    total_liabilities_and_equity = (
+        total(groups["負債"]) + total(groups["純資産"]) + retained_earnings + net_income
+    )
 
     return FinancialStatements(
         income_statement=IncomeStatement(
@@ -151,6 +197,7 @@ def financial_statements(db: Session) -> FinancialStatements:
             assets=groups["資産"],
             liabilities=groups["負債"],
             equity=groups["純資産"],
+            retained_earnings=retained_earnings,
             net_income=net_income,
             total_assets=total_assets,
             total_liabilities_and_equity=total_liabilities_and_equity,

@@ -135,3 +135,51 @@ def test_HTTPを通さずにサービスを直接呼んでも試算表を作れ�
     tb = reports.trial_balance(db)
     assert tb.debit_total == tb.credit_total == 12100
     assert tb.is_balanced is True
+
+
+# ===== 期間を指定した試算表・財務諸表 =====
+def post_entries_from_october_to_december(client):
+    # 10/1 開始仕訳、10/24 消耗品費 1,100、11/5 売上 33,000、12/31 減価償却費 5,000
+    for entry in (OPENING_ENTRY, SIMPLE_ENTRY, SALES_ENTRY, DEPRECIATION_ENTRY):
+        client.post("/journal-entries", json=entry)
+
+
+def test_期間を指定すると損益計算書はその期間の分だけになる(client):
+    post_entries_from_october_to_december(client)
+    params = {"start_date": "2026-11-01", "end_date": "2026-11-30"}
+    pl = client.get("/financial-statements", params=params).json()["income_statement"]
+    assert pl["total_revenue"] == 33000
+    assert pl["total_expense"] == 0
+    assert pl["net_income"] == 33000
+
+
+def test_期間を指定しても貸借対照表は前期までの利益を含めて左右が一致する(client):
+    post_entries_from_october_to_december(client)
+    params = {"start_date": "2026-11-01", "end_date": "2026-11-30"}
+    bs = client.get("/financial-statements", params=params).json()["balance_sheet"]
+    # 11/30 時点：現金 48,900 ＋ 売掛金 44,000（12/31 の減価償却は入らない）
+    assert bs["total_assets"] == 92900
+    # 10月の消耗品費の分だけ、前期までの利益はマイナス
+    assert bs["retained_earnings"] == -1100
+    assert bs["net_income"] == 33000
+    assert bs["is_balanced"] is True
+
+
+def test_期間を指定しなければ前期までの利益は0になる(client):
+    post_entries_from_october_to_december(client)
+    bs = client.get("/financial-statements").json()["balance_sheet"]
+    assert bs["retained_earnings"] == 0
+    assert bs["is_balanced"] is True
+
+
+def test_開始日が終了日より後なら422(client):
+    params = {"start_date": "2026-12-01", "end_date": "2026-11-30"}
+    assert client.get("/financial-statements", params=params).status_code == 422
+
+
+def test_基準日を指定すると試算表はその日までの仕訳で作られる(client):
+    post_entries_from_october_to_december(client)
+    tb = client.get("/trial-balance", params={"end_date": "2026-10-31"}).json()
+    # 10月の開始仕訳と消耗品費だけ
+    assert tb["debit_total"] == tb["credit_total"] == 62100
+    assert "売上高" not in [r["account"] for r in tb["rows"]]
