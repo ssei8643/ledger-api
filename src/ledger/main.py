@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import inspect
 from sqlalchemy.orm import Session, sessionmaker
 
+from ledger import __version__
 from ledger.chart_of_accounts import seed_accounts
 from ledger.config import Settings
 from ledger.db import make_engine
@@ -60,7 +61,7 @@ def create_app(
                 load_demo_data_if_empty(db)
         yield
 
-    app = FastAPI(title="ledger-api", lifespan=lifespan)
+    app = FastAPI(title="ledger-api", version=__version__, lifespan=lifespan)
     app.state.session_factory = factory
 
     allowed_origins = list(LOCAL_FRONTEND_ORIGINS)
